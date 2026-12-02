@@ -10,7 +10,6 @@ The `bmatch.gateway` microservice serves as a gateway for various applications, 
 * `/api/user/login` - User login.  
 * `/api/user/create` - Register a new user.  
 * `/api/user/profile` - Fetch a user's profile.  
-* `/api/user/**` - Routes user-related requests to the bmatch-user microservice.  
 
 ## Security Configurations:  
 * Routes prefixed with `/api/admin/**` require ADMINISTRATOR role.  
@@ -26,6 +25,7 @@ The microservice configuration uses the following environment variables:
     * `DB_PASSWORD`: Database password. Default - `newpassword`.  
     * `DB_SCHEME`: Database name. Default - `bmatch`.  
     * `DB_HOST`: Database host. Default - `localhost`.  
+    * `DB_PORT`: Database port. Default - `5432`.  
 
 * ## Redis Configurations:
     * `REDIS_PORT`: Redis port. Default - `6379`.  
@@ -33,15 +33,12 @@ The microservice configuration uses the following environment variables:
 
 * ## JWT & Production Settings:  
 
-    * `IS_PROD`: Indicates if the environment is production. Default - false.
+    * `IS_PROD`: Production mode (CORS origins and caching). Default - false.
     * `JWT_TOKEN`: Secret key for JWT token. Default - `YourSecretKeyShouldBeVerySecureAndNotPublic`.
 
 * ## SSL Configuration:
     * `SSL_KEYSTORE_PASSWORD`: Keystore password. Default - `mypassword`  
     * `SSL_KEYSTORE_FILE`: Keystore path. Default - `file:./keystore.jks`  
-
-* ## Consul Configuration:
-    * `SPRING_CLOUD_CONSUL_HOST`: Consul host. Default - `localhost`.  
 
 ## Generating SSL Certificate:
 To generate a self-signed SSL certificate for development or testing:  
@@ -63,7 +60,7 @@ keytool -genkeypair -v -keystore keystore.jks -keyalg RSA -keysize 2048 -validit
 ## Setup & Launch:
 1. Clone the repository.  
 2. Ensure all required dependencies are installed and appropriate environment variables are set.  
-3. Launch the microservices (Redis, Consul, Postgresql) using docker
+3. Launch the dependencies (Redis, PostgreSQL) using docker
 4. ```shell
     gradle clean build -x test --no-daemon
    ```

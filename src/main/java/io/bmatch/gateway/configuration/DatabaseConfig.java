@@ -3,7 +3,6 @@ package io.bmatch.gateway.configuration;
 import io.r2dbc.spi.ConnectionFactories;
 import io.r2dbc.spi.ConnectionFactory;
 import io.r2dbc.spi.ConnectionFactoryOptions;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -13,13 +12,6 @@ import static io.r2dbc.spi.ConnectionFactoryOptions.*;
 
 @Configuration
 public class DatabaseConfig extends AbstractR2dbcConfiguration {
-
-    private final DataSourceUrlUpdater dataSourceUrlUpdater;
-
-    @Autowired
-    public DatabaseConfig(DataSourceUrlUpdater dataSourceUrlUpdater) {
-        this.dataSourceUrlUpdater = dataSourceUrlUpdater;
-    }
 
     @Value("${spring.datasource.username}")
     private String dbUsername;
@@ -33,24 +25,20 @@ public class DatabaseConfig extends AbstractR2dbcConfiguration {
     @Value("${spring.datasource.host}")
     private String dbHost;
 
-
-    @Value("${bmatch.isProduction}")
-    private boolean isProduction;
+    @Value("${spring.datasource.port}")
+    private int dbPort;
 
     @Override
     @Bean
     public ConnectionFactory connectionFactory() {
-        String dbURL = isProduction ? dataSourceUrlUpdater.getHost() : dbHost;
-
         return ConnectionFactories.get(ConnectionFactoryOptions.builder()
                 .option(DRIVER, "postgresql")
                 .option(PROTOCOL, "postgresql")
-                .option(HOST, dbURL)
-                .option(PORT, isProduction ? dataSourceUrlUpdater.getPort() : 5432)
+                .option(HOST, dbHost)
+                .option(PORT, dbPort)
                 .option(USER, dbUsername)
                 .option(PASSWORD, dbPassword)
                 .option(DATABASE, dbScheme)
                 .build());
     }
 }
-
