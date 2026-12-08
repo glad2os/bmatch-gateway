@@ -26,7 +26,7 @@ statusCode: 200}` and sets the cookies described below.
 | `GET /api/user/public/{id}/replays` | everyone | recent saved games of a player |
 | `GET /api/user/replay/{uuid}` | participant | full replay (board and event log) |
 | `GET /api/user/leaderboard?limit=` | everyone | top players by MMR (max 100) |
-| `/actuator/health` | everyone | health check |
+| `/actuator/health` | management port 9102 | health check |
 | `GET /api/admin/games` | administrator | UUIDs of running games |
 | `POST /api/admin/users/{id}/mmr` | administrator | reset MMR `{mmr 0–10000}` |
 | `POST /api/admin/users/{id}/ban` | administrator | `{banned}` toggles the account lock |
@@ -49,8 +49,9 @@ statusCode: 200}` and sets the cookies described below.
 ## Security configuration
 
 * `/api/admin/**` requires the ADMINISTRATOR authority; `/api/user/**` needs a signed-in player.
-* `/api/user/create`, `/api/user/login`, `/api/user/refresh`, `/api/user/logout`, the public profile
-  endpoints and `/actuator/health` are open.
+* `/api/user/create`, `/api/user/login`, `/api/user/refresh`, `/api/user/logout` and the public profile
+  endpoints are open. Actuator (health, metrics, Prometheus) is served on `MANAGEMENT_PORT` (9102),
+  which Compose and ingress do not publish.
 * With `IS_PROD=true` the service refuses to start while `JWT_TOKEN` or `DB_PASSWORD` still have
   their development defaults.
 * CORS origins: `bmatch.cors.origins` (comma-separated) or the environment-specific defaults;
