@@ -21,15 +21,18 @@ public class MailService {
 
     private final ObjectProvider<JavaMailSender> sender;
     private final String from;
+    private final boolean configured;
 
     public MailService(ObjectProvider<JavaMailSender> sender,
-                       @Value("${bmatch.mailFrom:no-reply@bubblematch.io}") String from) {
+                       @Value("${bmatch.mailFrom:no-reply@bubblematch.io}") String from,
+                       @Value("${spring.mail.host:}") String host) {
         this.sender = sender;
         this.from = from;
+        this.configured = !host.isBlank();
     }
 
     public Mono<Void> send(String to, String subject, String text) {
-        JavaMailSender mailSender = sender.getIfAvailable();
+        JavaMailSender mailSender = configured ? sender.getIfAvailable() : null;
         if (mailSender == null) {
             log.info("Mail not configured, message for {}: {} — {}", to, subject, text);
             return Mono.empty();
