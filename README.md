@@ -59,9 +59,10 @@ Other: `IS_PROD` (false; production origins and Caffeine cache), `bmatch.cors.or
 
 ## Database
 
-`schema.sql` runs on every start (`spring.sql.init.mode=always`), so all statements are idempotent
-and use `IF NOT EXISTS`. It creates `users` and the read-only `game_analytics` projection
-(`bmatch-analytics` writes it). `sql.sql` is a copy of the initial schema for empty databases.
+Flyway owns the schema; `src/main/resources/db/migration/V1__init.sql` is the single source. It
+creates `users` and the read-only `game_analytics` projection (`bmatch-analytics` writes it).
+Existing databases created by the old `spring.sql.init` scripts are baselined at version 0, so V1
+runs on them unchanged. Add changes as new `V2__…` migrations, never edit an applied one.
 
 ## Development
 

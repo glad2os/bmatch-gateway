@@ -1,4 +1,5 @@
--- Applied on every start (spring.sql.init.mode=always), so every statement must be idempotent.
+-- The single source of the schema: Flyway applies this once. IF NOT EXISTS keeps the
+-- migration usable on databases created by the old spring.sql.init scripts (baseline 0).
 CREATE TABLE IF NOT EXISTS users (
     id SERIAL PRIMARY KEY,
     username VARCHAR(50) NOT NULL UNIQUE,
