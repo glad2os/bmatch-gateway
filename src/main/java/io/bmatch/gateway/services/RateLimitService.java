@@ -1,11 +1,16 @@
 package io.bmatch.gateway.services;
 
+import io.bmatch.gateway.helpers.auth.TokenHash;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
 import org.springframework.http.server.reactive.ServerHttpRequest;
 import org.springframework.stereotype.Service;
 import reactor.core.publisher.Mono;
 
 import java.time.Duration;
+import java.util.Arrays;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * Fixed-window counters in Redis. Used on the unauthenticated endpoints so that
@@ -16,15 +21,31 @@ import java.time.Duration;
 public class RateLimitService {
 
     static final String KEY_PREFIX = "rate_limit:";
+    public static final Duration EMAIL_LOGIN_WINDOW = Duration.ofMinutes(5);
+    public static final int EMAIL_LOGIN_LIMIT = 5;
 
     private final ReactiveStringRedisTemplate redis;
+    private final Set<String> trustedProxies;
 
-    public RateLimitService(ReactiveStringRedisTemplate redis) {
+    public RateLimitService(ReactiveStringRedisTemplate redis,
+                            @Value("${bmatch.trustedProxies:}") String trustedProxies) {
         this.redis = redis;
+        this.trustedProxies = Arrays.stream(trustedProxies.split(","))
+                .map(String::trim).filter(proxy -> !proxy.isEmpty()).collect(Collectors.toSet());
     }
 
     public Mono<Boolean> isAllowed(ServerHttpRequest request, String scope, int limit, Duration window) {
-        String key = KEY_PREFIX + scope + ":" + clientIp(request);
+        return isAllowed(scope + ":ip:" + clientIp(request), limit, window);
+    }
+
+    // A second, IP-independent limit so one account cannot be brute-forced from many addresses.
+    public Mono<Boolean> isAllowedForEmail(String scope, String email, int limit, Duration window) {
+        String normalized = email == null ? "" : email.trim().toLowerCase();
+        return isAllowed(scope + ":email:" + TokenHash.sha256(normalized), limit, window);
+    }
+
+    private Mono<Boolean> isAllowed(String bucket, int limit, Duration window) {
+        String key = KEY_PREFIX + bucket;
         return redis.opsForValue().increment(key)
                 .flatMap(count -> count == 1
                         ? redis.expire(key, window).thenReturn(count)
@@ -33,15 +54,23 @@ public class RateLimitService {
                 .onErrorReturn(true);
     }
 
-    // Behind the Compose/Kubernetes proxy the socket address is the proxy; the
-    // first X-Forwarded-For entry is the browser.
-    static String clientIp(ServerHttpRequest request) {
-        String forwarded = request.getHeaders().getFirst("X-Forwarded-For");
-        if (forwarded != null && !forwarded.isBlank()) {
-            return forwarded.split(",")[0].trim();
-        }
-        return request.getRemoteAddress() == null
+    // X-Forwarded-For is client-controlled unless the direct peer is a configured proxy. Only then
+    // the chain is trusted, and the rightmost address that is not itself a proxy is the browser.
+    // Gateway binds directly on :8002 in Compose, so its default trusted list is empty.
+    String clientIp(ServerHttpRequest request) {
+        String remote = request.getRemoteAddress() == null
                 ? "unknown"
                 : request.getRemoteAddress().getAddress().getHostAddress();
+        String forwarded = request.getHeaders().getFirst("X-Forwarded-For");
+        if (forwarded == null || forwarded.isBlank() || !trustedProxies.contains(remote)) {
+            return remote;
+        }
+
+        String[] chain = forwarded.split(",");
+        for (int i = chain.length - 1; i >= 0; i--) {
+            String address = chain[i].trim();
+            if (!address.isEmpty() && !trustedProxies.contains(address)) return address;
+        }
+        return remote;
     }
 }

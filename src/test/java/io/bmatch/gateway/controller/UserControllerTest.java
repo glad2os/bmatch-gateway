@@ -41,6 +41,7 @@ class UserControllerTest {
         when(refreshTokenService.issue(anyString(), anyInt())).thenReturn(Mono.just("refresh"));
         when(refreshTokenService.revokeAll(anyString())).thenReturn(Mono.empty());
         when(rateLimitService.isAllowed(any(), anyString(), anyInt(), any())).thenReturn(Mono.just(true));
+        when(rateLimitService.isAllowedForEmail(anyString(), anyString(), anyInt(), any())).thenReturn(Mono.just(true));
         client = WebTestClient.bindToController(new UserController(service,
                 jwtService, mock(RedisUserService.class), rateLimitService, refreshTokenService, accountMailService, false, 15, 7)).build();
     }
@@ -81,6 +82,18 @@ class UserControllerTest {
                 .bodyValue(Map.of("email", "test@example.com", "password", "wrong-pass"))
                 .exchange().expectStatus().isEqualTo(429)
                 .expectBody().jsonPath("$.message").isEqualTo("Too many requests, try again later");
+        verifyNoInteractions(service);
+    }
+
+    @Test
+    void anEmailLimitRejectsLoginFromAnotherAddress() {
+        when(rateLimitService.isAllowedForEmail(eq("login"), eq("victim@example.com"), anyInt(), any()))
+                .thenReturn(Mono.just(false));
+
+        client.post().uri("/api/user/login").contentType(MediaType.APPLICATION_JSON)
+                .header("X-Forwarded-For", "203.0.113.99")
+                .bodyValue(Map.of("email", "victim@example.com", "password", "abcdef"))
+                .exchange().expectStatus().isEqualTo(429);
         verifyNoInteractions(service);
     }
 

@@ -80,8 +80,17 @@ public class UserController {
     @PostMapping("/login")
     public Mono<ResponseEntity<ApiResponse>> login(@Valid @RequestBody Mono<LoginRequest> loginRequestMono,
                                                    ServerHttpRequest request, ServerHttpResponse response) {
-        return rateLimitService.isAllowed(request, "login", LOGIN_LIMIT, LOGIN_WINDOW)
-                .flatMap(allowed -> allowed ? login(loginRequestMono, response) : Mono.just(tooManyRequests()));
+        return loginRequestMono.flatMap(loginRequest -> {
+            String email = loginRequest.getEmail();
+            return rateLimitService.isAllowed(request, "login", LOGIN_LIMIT, LOGIN_WINDOW)
+                    .flatMap(ipAllowed -> ipAllowed
+                            ? rateLimitService.isAllowedForEmail("login", email,
+                                    RateLimitService.EMAIL_LOGIN_LIMIT, RateLimitService.EMAIL_LOGIN_WINDOW)
+                            : Mono.just(false))
+                    .flatMap(allowed -> allowed
+                            ? login(loginRequest, response)
+                            : Mono.just(tooManyRequests()));
+        });
     }
 
     // Signs out this browser and ends its refresh token.
@@ -129,16 +138,15 @@ public class UserController {
                         .body(new ApiResponse("Invalid registration data", HttpStatus.BAD_REQUEST.value()))));
     }
 
-    private Mono<ResponseEntity<ApiResponse>> login(Mono<LoginRequest> loginRequestMono, ServerHttpResponse response) {
-        return loginRequestMono.flatMap(createUserRequest -> {
-            String password = createUserRequest.getPassword();
-            String email = createUserRequest.getEmail();
+    private Mono<ResponseEntity<ApiResponse>> login(LoginRequest loginRequest, ServerHttpResponse response) {
+        String password = loginRequest.getPassword();
+        String email = loginRequest.getEmail();
 
-            return userService.validateUserByEmailAndPassword(email, password).flatMap(userDetails ->
-                    startSession((User) userDetails, response, "Signed in"));
-        }).onErrorResume(BadCredentialsException.class, error ->
-                Mono.just(ResponseEntity.status(HttpStatus.UNAUTHORIZED)
-                        .body(new ApiResponse(error.getMessage(), HttpStatus.UNAUTHORIZED.value()))));
+        return userService.validateUserByEmailAndPassword(email, password).flatMap(userDetails ->
+                        startSession((User) userDetails, response, "Signed in"))
+                .onErrorResume(BadCredentialsException.class, error ->
+                        Mono.just(ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                                .body(new ApiResponse(error.getMessage(), HttpStatus.UNAUTHORIZED.value()))));
     }
 
     private Mono<ResponseEntity<ApiResponse>> startSession(User user, ServerHttpResponse response, String message) {
