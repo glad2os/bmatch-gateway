@@ -52,7 +52,7 @@ public class SecurityConfiguration {
                         .pathMatchers(HttpMethod.GET, "/api/user/public/**").permitAll()
                         .pathMatchers("/api/user/**").hasAnyAuthority(PermissionLevel.PLAYER.getPermission(),
                                 PermissionLevel.PREMIUM.getPermission(), PermissionLevel.ADMINISTRATOR.getPermission())
-                        .pathMatchers("/actuator/health").permitAll()
+                        .pathMatchers("/actuator/health", "/actuator/metrics/**", "/actuator/prometheus").permitAll()
                         .anyExchange().authenticated())
                 .build();
     }

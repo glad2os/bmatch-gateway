@@ -33,6 +33,14 @@ class ApplicationTests {
     }
 
     @Test
+    void exposesPrometheusMetrics() {
+        client.get().uri("/actuator/prometheus").exchange().expectStatus().isOk()
+                .expectBody(String.class).value(body -> {
+                    if (!body.contains("jvm_memory_used_bytes")) throw new AssertionError(body);
+                });
+    }
+
+    @Test
     void editingTheProfileRequiresSigningIn() {
         client.put().uri("/api/user/profile").bodyValue("{}").exchange().expectStatus().isUnauthorized();
     }
