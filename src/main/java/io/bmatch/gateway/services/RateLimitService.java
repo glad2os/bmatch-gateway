@@ -96,7 +96,13 @@ public class RateLimitService {
         }
 
         boolean contains(String address) {
-            byte[] candidate = parse(address);
+            byte[] candidate;
+            try {
+                candidate = parse(address);
+            } catch (IllegalArgumentException error) {
+                // X-Forwarded-For is client-controlled; a malformed hop is not a trusted proxy.
+                return false;
+            }
             if (candidate.length != network.length) return false;
             int fullBytes = prefix / 8;
             for (int i = 0; i < fullBytes; i++) {

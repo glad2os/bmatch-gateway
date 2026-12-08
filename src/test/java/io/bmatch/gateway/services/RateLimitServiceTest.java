@@ -63,6 +63,13 @@ class RateLimitServiceTest {
     }
 
     @Test
+    void aMalformedForwardedHopIsNotTreatedAsATrustedProxy() {
+        RateLimitService service = service("10.42.0.0/16");
+
+        assertEquals("not-an-ip", service.clientIp(request("not-an-ip", "10.42.1.5")));
+    }
+
+    @Test
     @SuppressWarnings("unchecked")
     void withoutATrustedProxyDifferentForwardedAddressesShareThePeerKey() {
         ReactiveStringRedisTemplate redis = mock(ReactiveStringRedisTemplate.class);
