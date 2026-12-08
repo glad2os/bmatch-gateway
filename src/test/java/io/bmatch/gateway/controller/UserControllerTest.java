@@ -5,6 +5,7 @@ import io.bmatch.gateway.model.User;
 import io.bmatch.gateway.services.JwtService;
 import io.bmatch.gateway.services.RedisUserService;
 import io.bmatch.gateway.services.UserService;
+import io.bmatch.gateway.services.RateLimitService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.authentication.BadCredentialsException;
@@ -12,18 +13,23 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.reactive.server.WebTestClient;
 import reactor.core.publisher.Mono;
 import java.util.Map;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
 
 class UserControllerTest {
     private UserService service;
+    private RateLimitService rateLimitService;
     private WebTestClient client;
 
     @BeforeEach
     void setUp() {
         service = mock(UserService.class);
+        rateLimitService = mock(RateLimitService.class);
+        when(rateLimitService.isAllowed(any(), anyString(), anyInt(), any())).thenReturn(Mono.just(true));
         client = WebTestClient.bindToController(new UserController(service,
-                mock(JwtService.class), mock(RedisUserService.class))).build();
+                mock(JwtService.class), mock(RedisUserService.class), rateLimitService)).build();
     }
 
     @Test
@@ -53,6 +59,16 @@ class UserControllerTest {
                 .thenReturn(Mono.error(new UserAlreadyExistsException("Already exists")));
         client.post().uri("/api/user/create").bodyValue(body).exchange().expectStatus().isEqualTo(409)
                 .expectBody().jsonPath("$.message").isEqualTo("Already exists").jsonPath("$.statusCode").isEqualTo(409);
+    }
+
+    @Test
+    void returnsTooManyRequestsWhenTheIpIsOverTheLimit() {
+        when(rateLimitService.isAllowed(any(), anyString(), anyInt(), any())).thenReturn(Mono.just(false));
+        client.post().uri("/api/user/login").contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(Map.of("email", "test@example.com", "password", "wrong-pass"))
+                .exchange().expectStatus().isEqualTo(429)
+                .expectBody().jsonPath("$.message").isEqualTo("Too many requests, try again later");
+        verifyNoInteractions(service);
     }
 
     @Test
