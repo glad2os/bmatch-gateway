@@ -55,6 +55,33 @@ class RateLimitServiceTest {
     }
 
     @Test
+    void anAddressInsideATrustedCidrUsesTheForwardedChain() {
+        RateLimitService service = service("10.42.0.0/16");
+
+        assertEquals("203.0.113.7", service.clientIp(request("203.0.113.7", "10.42.7.13")));
+        assertEquals("10.43.7.13", service.clientIp(request("203.0.113.7", "10.43.7.13")));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void withoutATrustedProxyDifferentForwardedAddressesShareThePeerKey() {
+        ReactiveStringRedisTemplate redis = mock(ReactiveStringRedisTemplate.class);
+        ReactiveValueOperations<String, String> ops = mock(ReactiveValueOperations.class);
+        when(redis.opsForValue()).thenReturn(ops);
+        AtomicLong count = new AtomicLong();
+        when(ops.increment(anyString())).thenAnswer(ignored -> Mono.just(count.incrementAndGet()));
+        when(redis.expire(anyString(), any(Duration.class))).thenReturn(Mono.just(true));
+        RateLimitService service = new RateLimitService(redis, "");
+
+        assertTrue(service.isAllowed(request("203.0.113.7", "10.0.0.1"), "login", 10, Duration.ofMinutes(1)).block());
+        assertTrue(service.isAllowed(request("198.51.100.9", "10.0.0.1"), "login", 10, Duration.ofMinutes(1)).block());
+
+        ArgumentCaptor<String> keys = ArgumentCaptor.forClass(String.class);
+        verify(ops, times(2)).increment(keys.capture());
+        assertEquals(keys.getAllValues().get(0), keys.getAllValues().get(1));
+    }
+
+    @Test
     @SuppressWarnings("unchecked")
     void theEmailLimitCountsOneAccountIndependentlyOfTheAddress() {
         ReactiveStringRedisTemplate redis = mock(ReactiveStringRedisTemplate.class);
