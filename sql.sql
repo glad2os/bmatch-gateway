@@ -10,5 +10,6 @@ CREATE TABLE IF NOT EXISTS public.users (
     is_account_non_expired BOOLEAN NOT NULL,
     is_account_non_locked BOOLEAN NOT NULL,
     is_credentials_non_expired BOOLEAN NOT NULL,
-    is_enabled BOOLEAN NOT NULL
+    is_enabled BOOLEAN NOT NULL,
+    token_version INTEGER NOT NULL DEFAULT 0
 );

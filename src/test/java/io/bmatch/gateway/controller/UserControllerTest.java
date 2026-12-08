@@ -6,6 +6,7 @@ import io.bmatch.gateway.services.JwtService;
 import io.bmatch.gateway.services.RedisUserService;
 import io.bmatch.gateway.services.UserService;
 import io.bmatch.gateway.services.RateLimitService;
+import io.bmatch.gateway.services.RefreshTokenService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.authentication.BadCredentialsException;
@@ -17,19 +18,27 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class UserControllerTest {
     private UserService service;
     private RateLimitService rateLimitService;
+    private RefreshTokenService refreshTokenService;
+    private JwtService jwtService;
     private WebTestClient client;
 
     @BeforeEach
     void setUp() {
         service = mock(UserService.class);
         rateLimitService = mock(RateLimitService.class);
+        refreshTokenService = mock(RefreshTokenService.class);
+        jwtService = mock(JwtService.class);
+        when(jwtService.generateToken(anyString(), anyInt())).thenReturn("access-token");
+        when(refreshTokenService.issue(anyString(), anyInt())).thenReturn(Mono.just("refresh"));
+        when(refreshTokenService.revokeAll(anyString())).thenReturn(Mono.empty());
         when(rateLimitService.isAllowed(any(), anyString(), anyInt(), any())).thenReturn(Mono.just(true));
         client = WebTestClient.bindToController(new UserController(service,
-                mock(JwtService.class), mock(RedisUserService.class), rateLimitService)).build();
+                jwtService, mock(RedisUserService.class), rateLimitService, refreshTokenService, false, 15, 7)).build();
     }
 
     @Test
@@ -69,6 +78,27 @@ class UserControllerTest {
                 .exchange().expectStatus().isEqualTo(429)
                 .expectBody().jsonPath("$.message").isEqualTo("Too many requests, try again later");
         verifyNoInteractions(service);
+    }
+
+    @Test
+    void loginSetsHttpOnlyAccessAndRefreshCookies() {
+        User user = new User();
+        user.setId(7L);
+        user.setTokenVersion(0);
+        when(service.validateUserByEmailAndPassword("test@example.com", "abcdef")).thenReturn(Mono.just(user));
+
+        client.post().uri("/api/user/login").contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(Map.of("email", "test@example.com", "password", "abcdef"))
+                .exchange().expectStatus().isOk()
+                .expectHeader().values("Set-Cookie", cookies -> {
+                    assertTrue(cookies.stream().anyMatch(c -> c.startsWith("token=access-token") && c.contains("HttpOnly")));
+                    assertTrue(cookies.stream().anyMatch(c -> c.startsWith("refresh_token=refresh") && c.contains("HttpOnly")));
+                });
+    }
+
+    @Test
+    void refreshWithoutACookieIsUnauthorized() {
+        client.post().uri("/api/user/refresh").exchange().expectStatus().isUnauthorized();
     }
 
     @Test

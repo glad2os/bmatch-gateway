@@ -1,66 +1,77 @@
-# bmatch.gateway Microservice  
-The `bmatch.gateway` microservice serves as a gateway for various applications, ensuring routing, as well as user registration, authentication, and profile management.  
+# bmatch.gateway
 
-## Core Features:  
-* Gateway: Routes requests to the appropriate microservices.  
-* Registration & Authentication: Handles user account creation and authentication.  
-* Profile Management: Fetches and stores user profiles in Redis.  
+REST API of BubbleMatch: registration, login, profiles, public player statistics. The JWT is
+signed here with a shared secret and verified by `bmatch-gameserver`; the same secret must be
+configured in both services. Service discovery was removed, addresses come from the environment.
 
-## API Endpoints:  
-* `/api/user/login` - User login.  
-* `/api/user/create` - Register a new user.  
-* `/api/user/profile` - Fetch a user's profile.  
+## API
 
-## Security Configurations:  
-* Routes prefixed with `/api/admin/**` require ADMINISTRATOR role.  
-* Paths `/api/user/create`, `/api/user/login`, and `/api/user/profile` are publicly accessible.  
-* Access to `/api/user/**` and `/api/restaurant/**` requires PLAYER authority.  
-* `/actuator/health` is publicly accessible for service health checks.  
+Errors use `ApiResponse {message, statusCode}`; a successful login answers `{message: <access token>,
+statusCode: 200}` and sets the cookies described below.
 
-## Environment Variables:  
-The microservice configuration uses the following environment variables:  
+| Method and path | Access | What it does |
+|---|---|---|
+| `POST /api/user/create` | everyone | registers `{username 3–50 [A-Za-z0-9_.-], password 6–72, email}`; 409 on duplicates |
+| `POST /api/user/login` | everyone | `{email, password}` → access token + cookies; 429 when rate-limited |
+| `POST /api/user/refresh` | refresh cookie | rotates the refresh token and issues a new access token |
+| `POST /api/user/logout` | everyone | revokes the refresh token and clears the cookies |
+| `GET /api/user/profile` | cookie/header | own profile (404 when signed out) |
+| `PUT /api/user/profile` | signed in | username, name, birthday, up to 5 links, preset background |
+| `PUT /api/user/password` | signed in | `{currentPassword, newPassword}`; revokes other sessions |
+| `GET /api/user/public/{id}` | everyone | public profile |
+| `GET /api/user/public/{id}/stats` | everyone | average analytics of rated games |
+| `/actuator/health` | everyone | health check |
+| `/api/admin/**` | administrator | reserved, no endpoints yet |
 
-* ## Database Configurations:
-    * `DB_USERNAME`: Database username. Default - `bmatch`.  
-    * `DB_PASSWORD`: Database password. Default - `newpassword`.  
-    * `DB_SCHEME`: Database name. Default - `bmatch`.  
-    * `DB_HOST`: Database host. Default - `localhost`.  
-    * `DB_PORT`: Database port. Default - `5432`.  
+## Sessions
 
-* ## Redis Configurations:
-    * `REDIS_PORT`: Redis port. Default - `6379`.  
-    * `REDIS_HOST`: Redis host. Default - `localhost`.  
+* The access JWT (`token`) is an **HttpOnly, SameSite=Lax** cookie, `Secure` in production, valid
+  for 15 minutes (`ACCESS_TOKEN_MINUTES`). Page scripts cannot read it.
+* The opaque refresh token (`refresh_token`) is also HttpOnly, scoped to `/api/user`, valid for
+  7 days (`REFRESH_TOKEN_DAYS`) and only its SHA-256 is stored in Redis. It rotates on every refresh.
+* Browser calls must send credentials (`fetch(..., {credentials: 'include'})`); non-browser clients
+  may keep sending `Authorization: Bearer <token>`.
+* `users.token_version` is bumped on a password change. Access tokens with an older version are
+  rejected and all refresh tokens of the user are revoked; the current device gets a fresh session.
+* Login and registration are limited per client IP (10/min and 5/10 min, Redis counters).
 
-* ## JWT & Production Settings:  
+## Security configuration
 
-    * `IS_PROD`: Production mode (CORS origins and caching). Default - false.
-    * `JWT_TOKEN`: Secret key for JWT token. Default - `YourSecretKeyShouldBeVerySecureAndNotPublic`.
+* `/api/admin/**` requires the ADMINISTRATOR authority; `/api/user/**` needs a signed-in player.
+* `/api/user/create`, `/api/user/login`, `/api/user/refresh`, `/api/user/logout`, the public profile
+  endpoints and `/actuator/health` are open.
+* With `IS_PROD=true` the service refuses to start while `JWT_TOKEN` or `DB_PASSWORD` still have
+  their development defaults.
+* CORS origins: `bmatch.cors.origins` (comma-separated) or the environment-specific defaults;
+  credentials are allowed.
 
-* ## SSL Configuration:
-    * `SSL_KEYSTORE_PASSWORD`: Keystore password. Default - `mypassword`  
-    * `SSL_KEYSTORE_FILE`: Keystore path. Default - `file:./keystore.jks`  
+## Environment variables
 
-## Generating SSL Certificate:
-To generate a self-signed SSL certificate for development or testing:  
+Database: `DB_HOST` (localhost), `DB_PORT` (5432), `DB_USERNAME` (bmatch), `DB_PASSWORD`
+(newpassword), `DB_SCHEME` (bmatch).
 
-1. Generate a keystore:
+Redis: `REDIS_HOST` (localhost), `REDIS_PORT` (6379).
+
+Auth: `JWT_TOKEN` (development default in `application.properties`), `ACCESS_TOKEN_MINUTES` (15),
+`REFRESH_TOKEN_DAYS` (7).
+
+Other: `IS_PROD` (false; production origins and Caffeine cache), `bmatch.cors.origins`.
+
+## Database
+
+`schema.sql` runs on every start (`spring.sql.init.mode=always`), so all statements are idempotent
+and use `IF NOT EXISTS`. It creates `users` and the read-only `game_analytics` projection
+(`bmatch-analytics` writes it). `sql.sql` is a copy of the initial schema for empty databases.
+
+## Development
+
 ```shell
-keytool -genkeypair -v -keystore keystore.jks -keyalg RSA -keysize 2048 -validity 365 -alias bmatch.gateway -dname "CN=localhost, OU=MyOrg, O=MyOrg, L=City, ST=State, C=Country" -storepass mypassword -keypass mypassword
+./gradlew bootRun          # needs PostgreSQL and Redis
+./gradlew test             # JUnit 5, WebTestClient, Mockito; no external services
+./gradlew build -x test    # what the Dockerfile runs
+./gradlew jib              # image via Jib
 ```
-2. For API testing tools like Insomnia that require a PEM format:  
-    a. Export the certificate from keystore in DER format:
-    ```shell
-    keytool -export -keystore keystore.jks -alias bmatch.gateway -file mycert.der -storepass mypassword
-    ```
-   b. Convert DER format to PEM:
-    ```shell
-    openssl x509 -inform der -in mycert.der -out mycert.pem
-    ```
 
-## Setup & Launch:
-1. Clone the repository.  
-2. Ensure all required dependencies are installed and appropriate environment variables are set.  
-3. Launch the dependencies (Redis, PostgreSQL) using docker
-4. ```shell
-    gradle clean build -x test --no-daemon
-   ```
+TLS is not enabled by default; see the SSL variables and `server.ssl.*` block in
+`application.properties`. A self-signed keystore can be generated with
+`keytool -genkeypair -keystore keystore.jks -keyalg RSA -alias bmatch.gateway`.

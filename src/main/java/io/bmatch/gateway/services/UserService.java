@@ -42,6 +42,7 @@ public class UserService {
         user.setRole(PermissionLevel.PLAYER);
         user.setStatus(Status.REGISTERED);
         user.setMmr(2000);
+        user.setTokenVersion(0);
         user.setEnabled(true);
         user.setAccountNonExpired(true);
         user.setAccountNonLocked(true);
@@ -100,6 +101,7 @@ public class UserService {
                 return Mono.error(new BadCredentialsException("Current password is incorrect"));
             }
             user.setPassword(passwordEncoder.encode(newPassword));
+            user.setTokenVersion((user.getTokenVersion() == null ? 0 : user.getTokenVersion()) + 1);
             return userRepository.save(user);
         });
     }
