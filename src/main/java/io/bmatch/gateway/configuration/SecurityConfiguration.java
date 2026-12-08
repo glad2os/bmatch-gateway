@@ -50,6 +50,7 @@ public class SecurityConfiguration {
                         // GET returns 404 when signed out; PUT (editing) needs a signed-in user.
                         .pathMatchers(HttpMethod.GET, "/api/user/profile").permitAll()
                         .pathMatchers(HttpMethod.GET, "/api/user/public/**").permitAll()
+                        .pathMatchers(HttpMethod.GET, "/api/user/leaderboard").permitAll()
                         .pathMatchers("/api/user/**").hasAnyAuthority(PermissionLevel.PLAYER.getPermission(),
                                 PermissionLevel.PREMIUM.getPermission(), PermissionLevel.ADMINISTRATOR.getPermission())
                         .pathMatchers("/actuator/health", "/actuator/metrics/**", "/actuator/prometheus").permitAll()

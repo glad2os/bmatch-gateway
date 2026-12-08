@@ -20,8 +20,13 @@ statusCode: 200}` and sets the cookies described below.
 | `PUT /api/user/password` | signed in | `{currentPassword, newPassword}`; revokes other sessions |
 | `GET /api/user/public/{id}` | everyone | public profile |
 | `GET /api/user/public/{id}/stats` | everyone | average analytics of rated games |
+| `GET /api/user/public/{id}/replays` | everyone | recent saved games of a player |
+| `GET /api/user/replay/{uuid}` | participant | full replay (board and event log) |
+| `GET /api/user/leaderboard?limit=` | everyone | top players by MMR (max 100) |
 | `/actuator/health` | everyone | health check |
-| `/api/admin/**` | administrator | reserved, no endpoints yet |
+| `GET /api/admin/games` | administrator | UUIDs of running games |
+| `POST /api/admin/users/{id}/mmr` | administrator | reset MMR `{mmr 0–10000}` |
+| `POST /api/admin/users/{id}/ban` | administrator | `{banned}` toggles the account lock |
 
 ## Sessions
 
