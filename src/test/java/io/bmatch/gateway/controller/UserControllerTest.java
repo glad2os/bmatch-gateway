@@ -7,6 +7,7 @@ import io.bmatch.gateway.services.RedisUserService;
 import io.bmatch.gateway.services.UserService;
 import io.bmatch.gateway.services.RateLimitService;
 import io.bmatch.gateway.services.RefreshTokenService;
+import io.bmatch.gateway.services.AccountMailService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.authentication.BadCredentialsException;
@@ -24,6 +25,7 @@ class UserControllerTest {
     private UserService service;
     private RateLimitService rateLimitService;
     private RefreshTokenService refreshTokenService;
+    private AccountMailService accountMailService;
     private JwtService jwtService;
     private WebTestClient client;
 
@@ -32,13 +34,15 @@ class UserControllerTest {
         service = mock(UserService.class);
         rateLimitService = mock(RateLimitService.class);
         refreshTokenService = mock(RefreshTokenService.class);
+        accountMailService = mock(AccountMailService.class);
+        when(accountMailService.sendConfirmation(any())).thenReturn(Mono.empty());
         jwtService = mock(JwtService.class);
         when(jwtService.generateToken(anyString(), anyInt())).thenReturn("access-token");
         when(refreshTokenService.issue(anyString(), anyInt())).thenReturn(Mono.just("refresh"));
         when(refreshTokenService.revokeAll(anyString())).thenReturn(Mono.empty());
         when(rateLimitService.isAllowed(any(), anyString(), anyInt(), any())).thenReturn(Mono.just(true));
         client = WebTestClient.bindToController(new UserController(service,
-                jwtService, mock(RedisUserService.class), rateLimitService, refreshTokenService, false, 15, 7)).build();
+                jwtService, mock(RedisUserService.class), rateLimitService, refreshTokenService, accountMailService, false, 15, 7)).build();
     }
 
     @Test

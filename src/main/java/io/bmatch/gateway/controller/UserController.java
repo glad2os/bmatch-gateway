@@ -8,6 +8,7 @@ import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import io.bmatch.gateway.services.RedisUserService;
 import io.bmatch.gateway.services.RateLimitService;
 import io.bmatch.gateway.services.RefreshTokenService;
+import io.bmatch.gateway.services.AccountMailService;
 import io.bmatch.gateway.helpers.auth.AuthCookies;
 import jakarta.validation.Valid;
 import jakarta.validation.ValidationException;
@@ -47,12 +48,14 @@ public class UserController {
     private final RedisUserService redisUserService;
     private final RateLimitService rateLimitService;
     private final RefreshTokenService refreshTokenService;
+    private final AccountMailService accountMailService;
     private final boolean production;
     private final Duration accessTokenTtl;
     private final Duration refreshTokenTtl;
 
     public UserController(UserService userService, JwtService jwtService, RedisUserService redisUserService,
                           RateLimitService rateLimitService, RefreshTokenService refreshTokenService,
+                          AccountMailService accountMailService,
                           @Value("${bmatch.isProduction}") boolean production,
                           @Value("${bmatch.accessTokenMinutes:15}") long accessTokenMinutes,
                           @Value("${bmatch.refreshTokenDays:7}") long refreshTokenDays) {
@@ -61,6 +64,7 @@ public class UserController {
         this.redisUserService = redisUserService;
         this.rateLimitService = rateLimitService;
         this.refreshTokenService = refreshTokenService;
+        this.accountMailService = accountMailService;
         this.production = production;
         this.accessTokenTtl = Duration.ofMinutes(accessTokenMinutes);
         this.refreshTokenTtl = Duration.ofDays(refreshTokenDays);
@@ -113,6 +117,9 @@ public class UserController {
             String email = createUserRequest.getEmail();
 
             return userService.createUser(username, password, email)
+                    // A failed confirmation mail must not undo the registration.
+                    .flatMap(user -> accountMailService.sendConfirmation(user).onErrorResume(error -> Mono.empty())
+                            .thenReturn(user))
                     .thenReturn(ResponseEntity.ok(new ApiResponse("User created successfully", HttpStatus.OK.value())));
         }).onErrorResume(UserAlreadyExistsException.class, error ->
                 Mono.just(ResponseEntity.status(HttpStatus.CONFLICT)

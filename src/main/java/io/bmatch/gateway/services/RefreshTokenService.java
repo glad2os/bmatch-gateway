@@ -5,14 +5,10 @@ import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
 import org.springframework.stereotype.Service;
 import reactor.core.publisher.Mono;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
+import io.bmatch.gateway.helpers.auth.TokenHash;
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.util.Base64;
-import java.util.HexFormat;
-import java.util.List;
 
 /**
  * Opaque, rotating refresh tokens in Redis. Only the SHA-256 of a token is stored, so a Redis
@@ -39,7 +35,7 @@ public class RefreshTokenService {
         byte[] bytes = new byte[32];
         random.nextBytes(bytes);
         String raw = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
-        String hash = hash(raw);
+        String hash = TokenHash.sha256(raw);
 
         return redis.opsForValue().set(KEY_PREFIX + hash, userId + ":" + tokenVersion, ttl)
                 .then(redis.opsForSet().add(SET_PREFIX + userId, hash))
@@ -49,7 +45,7 @@ public class RefreshTokenService {
 
     /** Validates and consumes a token: refresh tokens rotate on every use. */
     public Mono<RefreshToken> consume(String raw) {
-        String hash = hash(raw);
+        String hash = TokenHash.sha256(raw);
         return redis.opsForValue().get(KEY_PREFIX + hash).flatMap(stored -> {
             String[] parts = stored.split(":", 2);
             if (parts.length != 2) return Mono.empty();
@@ -68,15 +64,6 @@ public class RefreshTokenService {
                 .collectList()
                 .flatMap(deleted -> redis.delete(setKey))
                 .then();
-    }
-
-    static String hash(String raw) {
-        try {
-            MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            return HexFormat.of().formatHex(digest.digest(raw.getBytes(StandardCharsets.UTF_8)));
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException(e);
-        }
     }
 
     public record RefreshToken(String userId, int tokenVersion) {

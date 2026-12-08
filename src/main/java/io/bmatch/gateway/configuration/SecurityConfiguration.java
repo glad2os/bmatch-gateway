@@ -47,6 +47,8 @@ public class SecurityConfiguration {
                         .pathMatchers("/api/user/login").permitAll()
                         .pathMatchers("/api/user/refresh").permitAll()
                         .pathMatchers("/api/user/logout").permitAll()
+                        .pathMatchers("/api/user/password/forgot", "/api/user/password/reset").permitAll()
+                        .pathMatchers("/api/user/email/confirm").permitAll()
                         // GET returns 404 when signed out; PUT (editing) needs a signed-in user.
                         .pathMatchers(HttpMethod.GET, "/api/user/profile").permitAll()
                         .pathMatchers(HttpMethod.GET, "/api/user/public/**").permitAll()

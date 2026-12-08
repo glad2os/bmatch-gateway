@@ -15,6 +15,9 @@ statusCode: 200}` and sets the cookies described below.
 | `POST /api/user/login` | everyone | `{email, password}` → access token + cookies; 429 when rate-limited |
 | `POST /api/user/refresh` | refresh cookie | rotates the refresh token and issues a new access token |
 | `POST /api/user/logout` | everyone | revokes the refresh token and clears the cookies |
+| `POST /api/user/password/forgot` | everyone | mails a 30-minute reset link (always 202) |
+| `POST /api/user/password/reset` | reset token | sets a new password and revokes every session |
+| `GET /api/user/email/confirm?token=` | confirm token | marks the address verified |
 | `GET /api/user/profile` | cookie/header | own profile (404 when signed out) |
 | `PUT /api/user/profile` | signed in | username, name, birthday, up to 5 links, preset background |
 | `PUT /api/user/password` | signed in | `{currentPassword, newPassword}`; revokes other sessions |
@@ -38,7 +41,10 @@ statusCode: 200}` and sets the cookies described below.
   may keep sending `Authorization: Bearer <token>`.
 * `users.token_version` is bumped on a password change. Access tokens with an older version are
   rejected and all refresh tokens of the user are revoked; the current device gets a fresh session.
-* Login and registration are limited per client IP (10/min and 5/10 min, Redis counters).
+* Login and registration are limited per client IP (10/min and 5/10 min, Redis counters);
+  password reset requests 5/10 min.
+* Reset and confirmation tokens are single-use, stored as hashes in Redis and expire after
+  30 minutes (confirmation: 1 day).
 
 ## Security configuration
 
@@ -60,7 +66,9 @@ Redis: `REDIS_HOST` (localhost), `REDIS_PORT` (6379).
 Auth: `JWT_TOKEN` (development default in `application.properties`), `ACCESS_TOKEN_MINUTES` (15),
 `REFRESH_TOKEN_DAYS` (7).
 
-Other: `IS_PROD` (false; production origins and Caffeine cache), `bmatch.cors.origins`.
+Other: `IS_PROD` (false; production origins and Caffeine cache), `BMATCH_CORS_ORIGINS`,
+`FRONTEND_URL` (link base in mails), `MAIL_FROM`; SMTP through Boot's `SPRING_MAIL_*` variables.
+Without `SPRING_MAIL_HOST` mails are logged instead of sent.
 
 ## Database
 

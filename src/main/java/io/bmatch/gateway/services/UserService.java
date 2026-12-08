@@ -43,6 +43,7 @@ public class UserService {
         user.setStatus(Status.REGISTERED);
         user.setMmr(2000);
         user.setTokenVersion(0);
+        user.setEmailVerified(false);
         user.setEnabled(true);
         user.setAccountNonExpired(true);
         user.setAccountNonLocked(true);
@@ -72,6 +73,26 @@ public class UserService {
 
     public Mono<User> findUserById(String userId) {
         return userRepository.findById(Long.valueOf(userId)).switchIfEmpty(Mono.error(new UsernameNotFoundException("User not found")));
+    }
+
+    public Mono<User> findUserByEmail(String email) {
+        return userRepository.findByEmail(email).cast(User.class);
+    }
+
+    // Used by both the authenticated password change and the reset link.
+    public Mono<User> resetPassword(String userId, String newPassword) {
+        return findUserById(userId).flatMap(user -> {
+            user.setPassword(passwordEncoder.encode(newPassword));
+            user.setTokenVersion((user.getTokenVersion() == null ? 0 : user.getTokenVersion()) + 1);
+            return userRepository.save(user);
+        });
+    }
+
+    public Mono<User> verifyEmail(String userId) {
+        return findUserById(userId).flatMap(user -> {
+            user.setEmailVerified(true);
+            return userRepository.save(user);
+        });
     }
 
     public Mono<User> updateProfile(String userId, UpdateProfileRequest request) {
