@@ -1,4 +1,5 @@
--- Applied on every start (spring.sql.init.mode=always), so every statement must be idempotent.
+-- The single source of the schema: Flyway applies this once. IF NOT EXISTS keeps the
+-- migration usable on databases created by the old spring.sql.init scripts (baseline 0).
 CREATE TABLE IF NOT EXISTS users (
     id SERIAL PRIMARY KEY,
     username VARCHAR(50) NOT NULL UNIQUE,
@@ -22,6 +23,8 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS birthday DATE;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS links TEXT;
 -- Key of a preset profile background (see ProfileBackgrounds).
 ALTER TABLE users ADD COLUMN IF NOT EXISTS background VARCHAR(32);
+-- Bumped on password change; access tokens with an older version are rejected.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 0;
 
 -- Per-game player analytics, written by bmatch-analytics (same definition as there); read for profiles.
 CREATE TABLE IF NOT EXISTS game_analytics (

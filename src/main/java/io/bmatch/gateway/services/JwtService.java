@@ -14,8 +14,13 @@ import java.util.Date;
 @Service
 public class JwtService {
 
+    public static final String TOKEN_VERSION_CLAIM = "tokenVersion";
+
     @Value("${bmatch.JWTToken}")
     private String secretKeyString;
+
+    @Value("${bmatch.accessTokenMinutes:15}")
+    private long accessTokenMinutes;
 
     private SecretKey secretKey;
 
@@ -24,17 +29,23 @@ public class JwtService {
         secretKey = Keys.hmacShaKeyFor(secretKeyString.getBytes(StandardCharsets.UTF_8));
     }
 
-    public String generateToken(String userId) {
+    public String generateToken(String userId, int tokenVersion) {
         return Jwts.builder()
                 .setSubject(userId)
+                .claim(TOKEN_VERSION_CLAIM, tokenVersion)
                 .setIssuedAt(new Date())
-                .setExpiration(new Date((new Date()).getTime() + 86400000))
+                .setExpiration(new Date((new Date()).getTime() + accessTokenMinutes * 60_000))
                 .signWith(secretKey)
                 .compact();
     }
 
     public Claims getClaimsFromToken(String token) {
         return Jwts.parserBuilder().setSigningKey(secretKey).build().parseClaimsJws(token).getBody();
+    }
+
+    public int getTokenVersion(Claims claims) {
+        Integer version = claims.get(TOKEN_VERSION_CLAIM, Integer.class);
+        return version == null ? 0 : version;
     }
 
 }

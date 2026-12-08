@@ -49,6 +49,9 @@ public class User implements UserDetails {
     private String links;
     // Preset key, see ProfileBackgrounds.
     private String background;
+    // Bumped on password change to invalidate already issued JWTs.
+    private Integer tokenVersion;
+    private boolean emailVerified;
 
     private boolean isAccountNonExpired;
     private boolean isAccountNonLocked;

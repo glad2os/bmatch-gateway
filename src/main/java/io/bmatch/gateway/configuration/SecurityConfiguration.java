@@ -45,12 +45,17 @@ public class SecurityConfiguration {
                         .pathMatchers("/api/admin/**").hasAuthority(PermissionLevel.ADMINISTRATOR.getPermission())
                         .pathMatchers("/api/user/create").permitAll()
                         .pathMatchers("/api/user/login").permitAll()
+                        .pathMatchers("/api/user/refresh").permitAll()
+                        .pathMatchers("/api/user/logout").permitAll()
+                        .pathMatchers("/api/user/password/forgot", "/api/user/password/reset").permitAll()
+                        .pathMatchers("/api/user/email/confirm").permitAll()
                         // GET returns 404 when signed out; PUT (editing) needs a signed-in user.
                         .pathMatchers(HttpMethod.GET, "/api/user/profile").permitAll()
                         .pathMatchers(HttpMethod.GET, "/api/user/public/**").permitAll()
+                        .pathMatchers(HttpMethod.GET, "/api/user/leaderboard").permitAll()
                         .pathMatchers("/api/user/**").hasAnyAuthority(PermissionLevel.PLAYER.getPermission(),
                                 PermissionLevel.PREMIUM.getPermission(), PermissionLevel.ADMINISTRATOR.getPermission())
-                        .pathMatchers("/actuator/health").permitAll()
+                        .pathMatchers("/actuator/health", "/actuator/metrics/**", "/actuator/prometheus").permitAll()
                         .anyExchange().authenticated())
                 .build();
     }

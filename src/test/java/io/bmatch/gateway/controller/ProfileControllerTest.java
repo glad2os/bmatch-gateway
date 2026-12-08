@@ -5,6 +5,9 @@ import io.bmatch.gateway.dto.UserProfile;
 import io.bmatch.gateway.exceptions.UserAlreadyExistsException;
 import io.bmatch.gateway.model.User;
 import io.bmatch.gateway.services.JwtService;
+import io.bmatch.gateway.services.RateLimitService;
+import io.bmatch.gateway.services.RefreshTokenService;
+import io.bmatch.gateway.services.AccountMailService;
 import io.bmatch.gateway.services.RedisUserService;
 import io.bmatch.gateway.services.UserService;
 import org.junit.jupiter.api.BeforeEach;
@@ -34,7 +37,15 @@ class ProfileControllerTest {
         service = mock(UserService.class);
         cache = mock(RedisUserService.class);
         when(cache.evict(anyLong())).thenReturn(Mono.empty());
-        UserController controller = new UserController(service, mock(JwtService.class), cache);
+        RateLimitService rateLimit = mock(RateLimitService.class);
+        when(rateLimit.isAllowed(any(), anyString(), anyInt(), any())).thenReturn(Mono.just(true));
+        RefreshTokenService refreshTokenService = mock(RefreshTokenService.class);
+        when(refreshTokenService.issue(anyString(), anyInt())).thenReturn(Mono.just("refresh"));
+        when(refreshTokenService.revokeAll(anyString())).thenReturn(Mono.empty());
+        AccountMailService accountMailService = mock(AccountMailService.class);
+        when(accountMailService.sendConfirmation(any())).thenReturn(Mono.empty());
+        UserController controller = new UserController(service, mock(JwtService.class), cache, rateLimit,
+                refreshTokenService, accountMailService, false, 15, 7);
         anonymous = WebTestClient.bindToController(controller).build();
         signedIn = WebTestClient.bindToController(controller)
                 .webFilter((exchange, chain) -> chain.filter(exchange.mutate()

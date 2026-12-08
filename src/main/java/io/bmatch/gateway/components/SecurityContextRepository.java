@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.jsonwebtoken.Claims;
 import org.springframework.core.io.buffer.DataBuffer;
+import org.springframework.http.HttpCookie;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.server.reactive.ServerHttpRequest;
@@ -17,9 +18,12 @@ import org.springframework.security.web.server.context.ServerSecurityContextRepo
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ServerWebExchange;
 import io.bmatch.gateway.configuration.GlobalExceptionHandler;
+import io.bmatch.gateway.helpers.auth.AuthCookies;
 import io.bmatch.gateway.services.JwtService;
 import io.bmatch.gateway.services.UserService;
 import reactor.core.publisher.Mono;
+
+import java.util.List;
 
 
 @Component
@@ -37,8 +41,11 @@ public class SecurityContextRepository implements ServerSecurityContextRepositor
     }
 
     private static final String BEARER = "Bearer ";
-    private static final String EXPIRED_TOKEN = "Expired token";
-    private static final String USER_NOT_FOUND = "User not found";
+    private static final String STALE_TOKEN = "Token has been revoked";
+    // These work without (or despite) an existing session; an expired access cookie must not
+    // stop a refresh or a new login.
+    private static final List<String> SESSIONLESS_PATHS = List.of(
+            "/api/user/refresh", "/api/user/logout", "/api/user/login", "/api/user/create");
 
     @Override
     public Mono<Void> save(ServerWebExchange swe, SecurityContext sc) {
@@ -47,33 +54,57 @@ public class SecurityContextRepository implements ServerSecurityContextRepositor
 
     @Override
     public Mono<SecurityContext> load(ServerWebExchange exchange) {
-        ServerHttpRequest request = exchange.getRequest();
-        String authHeader = request.getHeaders().getFirst(HttpHeaders.AUTHORIZATION);
-
-        if (authHeader == null || !authHeader.startsWith(BEARER)) {
+        String authToken = tokenOf(exchange.getRequest());
+        if (authToken == null) {
             return Mono.empty();
         }
 
-        String authToken = authHeader.substring(BEARER.length());
+        String path = exchange.getRequest().getPath().value();
+        boolean sessionless = SESSIONLESS_PATHS.contains(path);
 
         try {
-            Claims claimsFromToken = jwtService.getClaimsFromToken(authToken);
-
-            String userId = claimsFromToken.getSubject();
-
-            return userService.findUserById(userId).flatMap(user -> {
-                Authentication auth = new UsernamePasswordAuthenticationToken(user.getId(), null, user.getAuthorities());
-                return this.authenticationManager.authenticate(auth).map(SecurityContextImpl::new).cast(SecurityContext.class);
-            }).onErrorResume(e -> Mono.error(new AuthenticationException(e.getMessage()) {
-            }));
-
+            Mono<SecurityContext> context = authenticate(authToken);
+            return sessionless
+                    ? context.onErrorResume(e -> Mono.empty())
+                    : context.onErrorResume(e -> Mono.error(new AuthenticationException(e.getMessage()) {
+                    }));
         } catch (RuntimeException e) {
+            if (sessionless) return Mono.empty();
             try {
                 return unauthorizedResponse(exchange, e.getMessage());
             } catch (JsonProcessingException ex) {
                 throw new RuntimeException(ex);
             }
         }
+    }
+
+    private Mono<SecurityContext> authenticate(String authToken) {
+        Claims claimsFromToken = jwtService.getClaimsFromToken(authToken);
+        String userId = claimsFromToken.getSubject();
+
+        return userService.findUserById(userId).flatMap(user -> {
+            if (jwtService.getTokenVersion(claimsFromToken) != tokenVersionOf(user)) {
+                return Mono.error(new AuthenticationException(STALE_TOKEN) {
+                });
+            }
+            Authentication auth = new UsernamePasswordAuthenticationToken(user.getId(), null, user.getAuthorities());
+            return this.authenticationManager.authenticate(auth).map(SecurityContextImpl::new).cast(SecurityContext.class);
+        });
+    }
+
+    // The HttpOnly cookie is the normal source; the Authorization header is kept for
+    // non-browser clients and for tokens handed out before the cookie change.
+    private static String tokenOf(ServerHttpRequest request) {
+        String authHeader = request.getHeaders().getFirst(HttpHeaders.AUTHORIZATION);
+        if (authHeader != null && authHeader.startsWith(BEARER)) {
+            return authHeader.substring(BEARER.length());
+        }
+        HttpCookie cookie = request.getCookies().getFirst(AuthCookies.ACCESS);
+        return cookie == null || cookie.getValue().isBlank() ? null : cookie.getValue();
+    }
+
+    private static int tokenVersionOf(io.bmatch.gateway.model.User user) {
+        return user.getTokenVersion() == null ? 0 : user.getTokenVersion();
     }
 
     private <T> Mono<T> unauthorizedResponse(ServerWebExchange swe, String msg) throws JsonProcessingException {
