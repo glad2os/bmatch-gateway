@@ -5,7 +5,7 @@ WORKDIR /home/gradle/src
 RUN gradle clean build -x test --no-daemon
 
 # Production stage
-FROM eclipse-temurin:17-jre-alpine
+FROM eclipse-temurin:25-jre-alpine
 EXPOSE 8002 9102
 RUN apk upgrade --no-cache && apk add --no-cache curl \
     && addgroup -S app && adduser -S -G app app && mkdir /app
