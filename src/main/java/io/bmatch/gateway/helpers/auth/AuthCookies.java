@@ -15,16 +15,23 @@ public final class AuthCookies {
 
     public static final String ACCESS = "token";
     public static final String REFRESH = "refresh_token";
+    // Readable by page scripts (no secret): the frontend uses it to skip a refresh when nobody is
+    // signed in. The JWT itself stays HttpOnly.
+    public static final String HAS_SESSION = "has_session";
 
     private AuthCookies() {
     }
 
     public static ResponseCookie access(String token, boolean secure, Duration maxAge) {
-        return build(ACCESS, token, secure, maxAge, "/");
+        return build(ACCESS, token, secure, maxAge, "/", true);
     }
 
     public static ResponseCookie refresh(String token, boolean secure, Duration maxAge) {
-        return build(REFRESH, token, secure, maxAge, "/api/user");
+        return build(REFRESH, token, secure, maxAge, "/api/user", true);
+    }
+
+    public static ResponseCookie hasSession(boolean secure, Duration maxAge) {
+        return build(HAS_SESSION, "1", secure, maxAge, "/", false);
     }
 
     public static ResponseCookie clearAccess(boolean secure) {
@@ -35,6 +42,10 @@ public final class AuthCookies {
         return refresh("", secure, Duration.ZERO);
     }
 
+    public static ResponseCookie clearHasSession(boolean secure) {
+        return hasSession(secure, Duration.ZERO);
+    }
+
     public static Mono<Void> set(ServerHttpResponse response, ResponseCookie... cookies) {
         for (ResponseCookie cookie : cookies) {
             response.addCookie(cookie);
@@ -42,9 +53,10 @@ public final class AuthCookies {
         return Mono.empty();
     }
 
-    private static ResponseCookie build(String name, String value, boolean secure, Duration maxAge, String path) {
+    private static ResponseCookie build(String name, String value, boolean secure, Duration maxAge,
+                                        String path, boolean httpOnly) {
         return ResponseCookie.from(name, value)
-                .httpOnly(true)
+                .httpOnly(httpOnly)
                 .secure(secure)
                 .sameSite("Lax")
                 .path(path)

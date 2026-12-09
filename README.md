@@ -25,6 +25,8 @@ statusCode: 200}` and sets the cookies described below.
 | `GET /api/user/public/{id}/stats` | everyone | average analytics of rated games |
 | `GET /api/user/public/{id}/replays` | everyone | recent saved games of a player |
 | `GET /api/user/replay/{uuid}` | participant | full replay (board and event log) |
+| `GET /api/user/export` | signed in | JSON copy of the profile, analytics and own replay events |
+| `DELETE /api/user` | signed in + password | anonymises the account and own replays; sessions are revoked |
 | `GET /api/user/leaderboard?limit=` | everyone | top players by MMR (max 100) |
 | `/actuator/health` | management port 9102 | health check |
 | `GET /api/admin/games` | administrator | UUIDs of running games |
@@ -45,6 +47,9 @@ statusCode: 200}` and sets the cookies described below.
   password reset requests 5/10 min.
 * Reset and confirmation tokens are single-use, stored as hashes in Redis and expire after
   30 minutes (confirmation: 1 day).
+* Until SMTP is configured (`SPRING_MAIL_HOST`), mail is only logged, so new accounts cannot confirm
+  their address. They can still play, but their games are **not rated** (`emailVerified` is false in
+  the replay) until the confirmation link is used. Existing accounts migrated by V2 are verified.
 
 ## Security configuration
 
@@ -68,8 +73,9 @@ Auth: `JWT_TOKEN` (development default in `application.properties`), `ACCESS_TOK
 `REFRESH_TOKEN_DAYS` (7).
 
 Other: `IS_PROD` (false; production origins and Caffeine cache), `BMATCH_CORS_ORIGINS`,
-`FRONTEND_URL` (link base in mails), `MAIL_FROM`; SMTP through Boot's `SPRING_MAIL_*` variables.
-Without `SPRING_MAIL_HOST` mails are logged instead of sent.
+`FRONTEND_URL` (link base in mails), `MAIL_FROM`, `BOOTSTRAP_ADMIN_EMAIL` (promotes one existing
+**verified** account to administrator at startup, otherwise logs a warning); SMTP through Boot's
+`SPRING_MAIL_*` variables. Without `SPRING_MAIL_HOST` mails are logged instead of sent.
 
 ## Database
 

@@ -14,12 +14,17 @@ public class AdminService {
     private final DatabaseClient databaseClient;
     private final ReactiveStringRedisTemplate redis;
     private final RedisUserService redisUserService;
+    private final RefreshTokenService refreshTokenService;
+    private final SessionEventService sessionEvents;
 
     public AdminService(DatabaseClient databaseClient, ReactiveStringRedisTemplate redis,
-                        RedisUserService redisUserService) {
+                        RedisUserService redisUserService, RefreshTokenService refreshTokenService,
+                        SessionEventService sessionEvents) {
         this.databaseClient = databaseClient;
         this.redis = redis;
         this.redisUserService = redisUserService;
+        this.refreshTokenService = refreshTokenService;
+        this.sessionEvents = sessionEvents;
     }
 
     // Running games are Redis hashes `Game:<uuid>`; the per-game side keys have extra segments.
@@ -40,8 +45,23 @@ public class AdminService {
     }
 
     public Mono<Long> setBanned(long userId, boolean banned) {
-        return update("UPDATE users SET is_account_non_locked = $2 WHERE id = $1", userId, !banned)
-                .flatMap(rows -> rows == 0 ? Mono.empty() : redisUserService.evict(userId).thenReturn(rows));
+        if (!banned) {
+            return update("UPDATE users SET is_account_non_locked = $2 WHERE id = $1", userId, true)
+                    .flatMap(rows -> rows == 0 ? Mono.empty() : redisUserService.evict(userId).thenReturn(rows));
+        }
+        // A ban must also end the sessions: bumping token_version rejects access tokens that are
+        // already issued, and revokeAll drops every refresh token. The cache eviction makes the
+        // gameserver read the locked flag on the next handshake/join; the event closes open sockets.
+        return databaseClient.sql(
+                        "UPDATE users SET is_account_non_locked = false, " +
+                                "token_version = COALESCE(token_version, 0) + 1 WHERE id = $1")
+                .bind("$1", userId)
+                .fetch().rowsUpdated()
+                .flatMap(rows -> rows == 0 ? Mono.empty()
+                        : refreshTokenService.revokeAll(String.valueOf(userId))
+                        .then(redisUserService.evict(userId))
+                        .then(sessionEvents.banned(userId))
+                        .thenReturn(rows));
     }
 
     private Mono<Long> update(String sql, long userId, Object value) {

@@ -9,6 +9,7 @@ import io.bmatch.gateway.services.RateLimitService;
 import io.bmatch.gateway.services.RefreshTokenService;
 import io.bmatch.gateway.services.AccountMailService;
 import io.bmatch.gateway.services.RedisUserService;
+import io.bmatch.gateway.services.SessionEventService;
 import io.bmatch.gateway.services.UserService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -44,8 +45,10 @@ class ProfileControllerTest {
         when(refreshTokenService.revokeAll(anyString())).thenReturn(Mono.empty());
         AccountMailService accountMailService = mock(AccountMailService.class);
         when(accountMailService.sendConfirmation(any())).thenReturn(Mono.empty());
+        SessionEventService sessionEvents = mock(SessionEventService.class);
+        when(sessionEvents.passwordChanged(anyLong())).thenReturn(Mono.empty());
         UserController controller = new UserController(service, mock(JwtService.class), cache, rateLimit,
-                refreshTokenService, accountMailService, false, 15, 7);
+                refreshTokenService, accountMailService, sessionEvents, false, 15, 7);
         anonymous = WebTestClient.bindToController(controller).build();
         signedIn = WebTestClient.bindToController(controller)
                 .webFilter((exchange, chain) -> chain.filter(exchange.mutate()
@@ -100,7 +103,10 @@ class ProfileControllerTest {
 
     @Test
     void changesPasswordOnlyWithTheCurrentOne() {
-        when(service.changePassword("7", "old-pass", "new-pass")).thenReturn(Mono.just(new User()));
+        User changed = new User();
+        changed.setId(7L);
+        changed.setTokenVersion(1);
+        when(service.changePassword("7", "old-pass", "new-pass")).thenReturn(Mono.just(changed));
         signedIn.put().uri("/api/user/password").contentType(MediaType.APPLICATION_JSON)
                 .bodyValue(Map.of("currentPassword", "old-pass", "newPassword", "new-pass"))
                 .exchange().expectStatus().isOk();

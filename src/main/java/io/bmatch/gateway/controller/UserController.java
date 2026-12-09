@@ -8,6 +8,7 @@ import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import io.bmatch.gateway.services.RedisUserService;
 import io.bmatch.gateway.services.RateLimitService;
 import io.bmatch.gateway.services.RefreshTokenService;
+import io.bmatch.gateway.services.SessionEventService;
 import io.bmatch.gateway.services.AccountMailService;
 import io.bmatch.gateway.helpers.auth.AuthCookies;
 import jakarta.validation.Valid;
@@ -49,13 +50,14 @@ public class UserController {
     private final RateLimitService rateLimitService;
     private final RefreshTokenService refreshTokenService;
     private final AccountMailService accountMailService;
+    private final SessionEventService sessionEvents;
     private final boolean production;
     private final Duration accessTokenTtl;
     private final Duration refreshTokenTtl;
 
     public UserController(UserService userService, JwtService jwtService, RedisUserService redisUserService,
                           RateLimitService rateLimitService, RefreshTokenService refreshTokenService,
-                          AccountMailService accountMailService,
+                          AccountMailService accountMailService, SessionEventService sessionEvents,
                           @Value("${bmatch.isProduction}") boolean production,
                           @Value("${bmatch.accessTokenMinutes:15}") long accessTokenMinutes,
                           @Value("${bmatch.refreshTokenDays:7}") long refreshTokenDays) {
@@ -65,6 +67,7 @@ public class UserController {
         this.rateLimitService = rateLimitService;
         this.refreshTokenService = refreshTokenService;
         this.accountMailService = accountMailService;
+        this.sessionEvents = sessionEvents;
         this.production = production;
         this.accessTokenTtl = Duration.ofMinutes(accessTokenMinutes);
         this.refreshTokenTtl = Duration.ofDays(refreshTokenDays);
@@ -93,13 +96,17 @@ public class UserController {
         });
     }
 
-    // Signs out this browser and ends its refresh token.
+    // Signs out this browser, ends its refresh token and closes any socket it still has open.
     @PostMapping("/logout")
     public Mono<ResponseEntity<ApiResponse>> logout(ServerHttpRequest request, ServerHttpResponse response) {
         HttpCookie refresh = request.getCookies().getFirst(AuthCookies.REFRESH);
-        Mono<Void> revoke = refresh == null ? Mono.empty() : refreshTokenService.consume(refresh.getValue()).then();
+        Mono<Void> revoke = refresh == null ? Mono.empty()
+                : refreshTokenService.consume(refresh.getValue())
+                .flatMap(token -> sessionEvents.signedOut(Long.parseLong(token.userId())))
+                .then();
         return revoke
-                .then(AuthCookies.set(response, AuthCookies.clearAccess(production), AuthCookies.clearRefresh(production)))
+                .then(AuthCookies.set(response, AuthCookies.clearAccess(production), AuthCookies.clearRefresh(production),
+                        AuthCookies.clearHasSession(production)))
                 .thenReturn(ResponseEntity.ok(new ApiResponse("Signed out", HttpStatus.OK.value())));
     }
 
@@ -110,10 +117,11 @@ public class UserController {
         if (cookie == null || cookie.getValue().isBlank()) {
             return Mono.just(unauthorized(response));
         }
-        return refreshTokenService.consume(cookie.getValue())
-                .flatMap(refreshToken -> userService.findUserById(refreshToken.userId())
-                        .flatMap(user -> tokenVersionOf(user) == refreshToken.tokenVersion()
-                                ? startSession(user, response, "Token refreshed")
+        return refreshTokenService.rotate(cookie.getValue())
+                .flatMap(rotation -> userService.findUserById(rotation.userId())
+                        .flatMap(user -> user.isEnabled() && user.isAccountNonLocked()
+                                && tokenVersionOf(user) == rotation.tokenVersion()
+                                ? startSession(user, response, "Token refreshed", rotation.token())
                                 : Mono.just(unauthorized(response))))
                 .switchIfEmpty(Mono.defer(() -> Mono.just(unauthorized(response))))
                 .onErrorResume(error -> Mono.just(unauthorized(response)));
@@ -150,14 +158,23 @@ public class UserController {
     }
 
     private Mono<ResponseEntity<ApiResponse>> startSession(User user, ServerHttpResponse response, String message) {
+        return startSession(user, response, message, null);
+    }
+
+    private Mono<ResponseEntity<ApiResponse>> startSession(User user, ServerHttpResponse response, String message,
+                                                           String rotatedRefreshToken) {
         String userId = String.valueOf(user.getId());
         int version = tokenVersionOf(user);
         String access = jwtService.generateToken(userId, version);
+        Mono<String> refresh = rotatedRefreshToken == null
+                ? refreshTokenService.issue(userId, version)
+                : Mono.just(rotatedRefreshToken);
 
-        return refreshTokenService.issue(userId, version).flatMap(refresh ->
+        return refresh.flatMap(token ->
                 AuthCookies.set(response,
                                 AuthCookies.access(access, production, accessTokenTtl),
-                                AuthCookies.refresh(refresh, production, refreshTokenTtl))
+                                AuthCookies.refresh(token, production, refreshTokenTtl),
+                                AuthCookies.hasSession(production, refreshTokenTtl))
                         .thenReturn(ResponseEntity.ok(new ApiResponse(access, HttpStatus.OK.value()))));
     }
 
@@ -206,6 +223,7 @@ public class UserController {
         return requestMono
                 .flatMap(request -> userService.changePassword(principal.getName(), request.getCurrentPassword(), request.getNewPassword()))
                 .flatMap(user -> refreshTokenService.revokeAll(String.valueOf(user.getId()))
+                        .then(sessionEvents.passwordChanged(user.getId()))
                         .then(startSession(user, response, "Password changed")))
                 .onErrorResume(BadCredentialsException.class, error ->
                         Mono.just(ResponseEntity.badRequest()
@@ -221,7 +239,8 @@ public class UserController {
     }
 
     private ResponseEntity<ApiResponse> unauthorized(ServerHttpResponse response) {
-        AuthCookies.set(response, AuthCookies.clearAccess(production), AuthCookies.clearRefresh(production)).subscribe();
+        AuthCookies.set(response, AuthCookies.clearAccess(production), AuthCookies.clearRefresh(production),
+                AuthCookies.clearHasSession(production)).subscribe();
         return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                 .body(new ApiResponse("Session expired, sign in again", HttpStatus.UNAUTHORIZED.value()));
     }
