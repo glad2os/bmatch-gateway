@@ -79,7 +79,6 @@ public class AccountDataService {
                     .map((row, meta) -> {
                         Map<String, Object> entry = new LinkedHashMap<>();
                         entry.put("gameUuid", row.get("game_uuid", String.class));
-                        entry.put("lobbyId", row.get("lobby_id", String.class));
                         entry.put("startedAt", row.get("started_at", OffsetDateTime.class));
                         entry.put("finishedAt", row.get("finished_at", OffsetDateTime.class));
                         entry.put("players", ownPlayers(row.get("players", String.class), userId));
