@@ -1,10 +1,12 @@
 package io.bmatch.gateway.controller;
 
 import io.bmatch.gateway.dto.ApiResponse;
+import io.bmatch.gateway.services.AccountDataService;
 import io.bmatch.gateway.services.MailService;
 import io.bmatch.gateway.services.OneTimeTokenService;
 import io.bmatch.gateway.services.RateLimitService;
 import io.bmatch.gateway.services.RefreshTokenService;
+import io.bmatch.gateway.services.RedisUserService;
 import io.bmatch.gateway.services.UserService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
@@ -13,11 +15,14 @@ import jakarta.validation.constraints.Size;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.http.server.reactive.ServerHttpRequest;
 import org.springframework.web.bind.annotation.*;
 import reactor.core.publisher.Mono;
 
+import java.security.Principal;
 import java.time.Duration;
+import java.util.Map;
 
 // Password reset and email confirmation. Both links carry single-use tokens from Redis.
 @RestController
@@ -31,16 +36,21 @@ public class AccountController {
     private final RefreshTokenService refreshTokens;
     private final MailService mailService;
     private final RateLimitService rateLimitService;
+    private final RedisUserService redisUserService;
+    private final AccountDataService accountDataService;
     private final String frontendUrl;
 
     public AccountController(UserService userService, OneTimeTokenService tokens, RefreshTokenService refreshTokens,
                              MailService mailService, RateLimitService rateLimitService,
+                             RedisUserService redisUserService, AccountDataService accountDataService,
                              @Value("${bmatch.frontendUrl}") String frontendUrl) {
         this.userService = userService;
         this.tokens = tokens;
         this.refreshTokens = refreshTokens;
         this.mailService = mailService;
         this.rateLimitService = rateLimitService;
+        this.redisUserService = redisUserService;
+        this.accountDataService = accountDataService;
         this.frontendUrl = frontendUrl;
     }
 
@@ -81,11 +91,36 @@ public class AccountController {
                         .body(new ApiResponse("The link is invalid or expired", 400)));
     }
 
+    public record DeleteRequest(@NotBlank String password) {
+    }
+
+    // A machine-readable copy of everything the account owns: profile, analysed games and replays.
+    @GetMapping("/export")
+    public Mono<ResponseEntity<Map<String, Object>>> export(Principal principal) {
+        if (principal == null) return Mono.just(ResponseEntity.status(HttpStatus.UNAUTHORIZED).build());
+        return accountDataService.export(Long.parseLong(principal.getName())).map(ResponseEntity::ok);
+    }
+
+    // Password confirmation is required; replays are anonymised and the account becomes unusable.
+    @DeleteMapping
+    public Mono<ResponseEntity<ApiResponse>> delete(Principal principal,
+                                                    @Valid @RequestBody Mono<DeleteRequest> request) {
+        if (principal == null) return Mono.just(ResponseEntity.status(HttpStatus.UNAUTHORIZED).build());
+        return request.flatMap(body -> accountDataService.delete(Long.parseLong(principal.getName()), body.password()))
+                .thenReturn(ResponseEntity.ok(new ApiResponse("Account deleted", HttpStatus.OK.value())))
+                .onErrorResume(BadCredentialsException.class, error ->
+                        Mono.just(ResponseEntity.badRequest()
+                                .body(new ApiResponse(error.getMessage(), HttpStatus.BAD_REQUEST.value()))));
+    }
+
     // Confirmation may happen on another device; GET keeps the mail link simple.
     @GetMapping("/email/confirm")
     public Mono<ResponseEntity<ApiResponse>> confirm(@RequestParam String token) {
         return tokens.consume("confirm", token)
                 .flatMap(userService::verifyEmail)
+                // The gameserver caches the flag; without the eviction it would keep rating the
+                // account as unverified for up to an hour.
+                .flatMap(user -> redisUserService.evict(user.getId()).thenReturn(user))
                 .map(ignored -> ResponseEntity.ok(new ApiResponse("Email confirmed", 200)))
                 .defaultIfEmpty(ResponseEntity.status(HttpStatus.BAD_REQUEST)
                         .body(new ApiResponse("The link is invalid or expired", 400)));
