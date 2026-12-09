@@ -8,6 +8,7 @@ import io.bmatch.gateway.services.UserService;
 import io.bmatch.gateway.services.RateLimitService;
 import io.bmatch.gateway.services.RefreshTokenService;
 import io.bmatch.gateway.services.AccountMailService;
+import io.bmatch.gateway.services.SessionEventService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.authentication.BadCredentialsException;
@@ -26,6 +27,7 @@ class UserControllerTest {
     private RateLimitService rateLimitService;
     private RefreshTokenService refreshTokenService;
     private AccountMailService accountMailService;
+    private SessionEventService sessionEvents;
     private JwtService jwtService;
     private WebTestClient client;
 
@@ -36,6 +38,9 @@ class UserControllerTest {
         refreshTokenService = mock(RefreshTokenService.class);
         accountMailService = mock(AccountMailService.class);
         when(accountMailService.sendConfirmation(any())).thenReturn(Mono.empty());
+        sessionEvents = mock(SessionEventService.class);
+        when(sessionEvents.signedOut(anyLong())).thenReturn(Mono.empty());
+        when(sessionEvents.passwordChanged(anyLong())).thenReturn(Mono.empty());
         jwtService = mock(JwtService.class);
         when(jwtService.generateToken(anyString(), anyInt())).thenReturn("access-token");
         when(refreshTokenService.issue(anyString(), anyInt())).thenReturn(Mono.just("refresh"));
@@ -43,7 +48,8 @@ class UserControllerTest {
         when(rateLimitService.isAllowed(any(), anyString(), anyInt(), any())).thenReturn(Mono.just(true));
         when(rateLimitService.isAllowedForEmail(anyString(), anyString(), anyInt(), any())).thenReturn(Mono.just(true));
         client = WebTestClient.bindToController(new UserController(service,
-                jwtService, mock(RedisUserService.class), rateLimitService, refreshTokenService, accountMailService, false, 15, 7)).build();
+                jwtService, mock(RedisUserService.class), rateLimitService, refreshTokenService, accountMailService,
+                sessionEvents, false, 15, 7)).build();
     }
 
     @Test
@@ -116,6 +122,33 @@ class UserControllerTest {
     @Test
     void refreshWithoutACookieIsUnauthorized() {
         client.post().uri("/api/user/refresh").exchange().expectStatus().isUnauthorized();
+    }
+
+    @Test
+    void refreshIsRejectedForALockedAccount() {
+        User user = new User();
+        user.setId(7L);
+        user.setTokenVersion(0);
+        user.setEnabled(true);
+        user.setAccountNonLocked(false);
+        when(refreshTokenService.rotate("refresh")).thenReturn(
+                Mono.just(new RefreshTokenService.Rotation("7", 0, "rotated", false)));
+        when(service.findUserById("7")).thenReturn(Mono.just(user));
+
+        client.post().uri("/api/user/refresh").cookie("refresh_token", "refresh")
+                .exchange().expectStatus().isUnauthorized();
+        verify(jwtService, never()).generateToken(anyString(), anyInt());
+    }
+
+    @Test
+    void logoutRevokesTheRefreshTokenAndClosesOpenSockets() {
+        when(refreshTokenService.consume("refresh")).thenReturn(
+                Mono.just(new RefreshTokenService.RefreshToken("7", 0)));
+
+        client.post().uri("/api/user/logout").cookie("refresh_token", "refresh")
+                .exchange().expectStatus().isOk();
+        verify(refreshTokenService).consume("refresh");
+        verify(sessionEvents).signedOut(7L);
     }
 
     @Test
