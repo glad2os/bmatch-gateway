@@ -1,5 +1,5 @@
 # Build stage
-FROM gradle:8.14.6-jdk17 AS build
+FROM gradle:9.9.3-jdk17 AS build
 COPY --chown=gradle:gradle . /home/gradle/src
 WORKDIR /home/gradle/src
 RUN gradle clean build -x test --no-daemon
