@@ -4,7 +4,7 @@ plugins {
     // fix on the 6.2.x line (6.2.20 is Enterprise Support only).
     id 'org.springframework.boot' version '4.2.0'
     id 'io.spring.dependency-management' version '1.1.7'
-    id 'com.google.cloud.tools.jib' version '3.5.4'
+    id 'com.google.cloud.tools.jib' version '3.5.5'
 }
 
 group = 'io.bmatch'
@@ -49,9 +49,9 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-validation'
     implementation 'org.springframework.boot:spring-boot-starter-mail'
     implementation 'org.springframework.boot:spring-boot-starter-security'
-    implementation group: 'io.jsonwebtoken', name: 'jjwt-api', version: '0.11.5'
-    runtimeOnly group: 'io.jsonwebtoken', name: 'jjwt-impl', version: '0.11.5'
-    runtimeOnly group: 'io.jsonwebtoken', name: 'jjwt-jackson', version: '0.11.5'
+    implementation group: 'io.jsonwebtoken', name: 'jjwt-api', version: '0.13.0'
+    runtimeOnly group: 'io.jsonwebtoken', name: 'jjwt-impl', version: '0.13.0'
+    runtimeOnly group: 'io.jsonwebtoken', name: 'jjwt-jackson', version: '0.13.0'
     implementation 'com.fasterxml.jackson.core:jackson-databind'
     implementation 'com.github.ben-manes.caffeine:caffeine'
     implementation 'org.springframework.boot:spring-boot-starter-data-redis-reactive'
@@ -68,10 +68,10 @@ dependencies {
 dependencyManagement {
     dependencies {
         // Transitive; 1.80.x is affected by CVE-2026-8763 and CVE-2026-13506.
-        dependency 'org.bouncycastle:bcprov-jdk18on:1.86'
+        dependency 'org.bouncycastle:bcprov-jdk18on:1.87'
         // Transitive via r2dbc-postgresql; 3.2 is affected by CVE-2026-53712.
-        dependency 'com.ongres.scram:scram-client:3.3'
-        dependency 'com.ongres.scram:scram-common:3.3'
+        dependency 'com.ongres.scram:scram-client:3.4'
+        dependency 'com.ongres.scram:scram-common:3.4'
     }
 }
 
